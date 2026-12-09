@@ -1,0 +1,38 @@
+import unittest
+
+import torch
+from torch.utils.data import DataLoader
+
+from spectral_gnn.dataset import LCLadder, LCLadderDataset
+
+
+class DatasetTests(unittest.TestCase):
+    def setUp(self):
+        # Simple values make the two-node branch equation independently checkable.
+        self.circuit = LCLadder(2, 1 / (2 * torch.pi), 2., 3., 4., 5.)
+
+    def test_admittance(self):
+        expected = torch.tensor([[.25 + 2.5j, .5j], [.5j, .2 + 2.5j]], dtype=torch.complex128)
+        torch.testing.assert_close(self.circuit.admittance(), expected)
+
+    def test_physics_and_labels(self):
+        for dtype in (torch.complex64, torch.complex128):
+            dataset = LCLadderDataset(self.circuit, 32, amplitude=(.1, 2.), phase=(-3., 3.), dtype=dtype)
+            torch.testing.assert_close(dataset.admittance @ dataset.voltages, dataset.currents)
+            self.assertTrue(torch.all((dataset.currents != 0).sum(dim=1) == 1))
+            torch.testing.assert_close(dataset.currents.abs().squeeze(-1).argmax(1), dataset.positions)
+            self.assertEqual(dataset.voltages.dtype, dtype)
+            v, label = next(iter(DataLoader(dataset, batch_size=8)))
+            self.assertEqual(v.shape, (8, 2, 1))
+            self.assertEqual(label.shape, (8,))
+
+    def test_target_and_reproducibility(self):
+        positions = LCLadderDataset(self.circuit, 16, seed=42)
+        currents = LCLadderDataset(self.circuit, 16, target="current", seed=42)
+        torch.testing.assert_close(positions.voltages, currents.voltages)
+        torch.testing.assert_close(currents[0][1], currents.currents[0])
+        self.assertEqual(positions[0][1].dtype, torch.int64)
+
+
+if __name__ == "__main__":
+    unittest.main()

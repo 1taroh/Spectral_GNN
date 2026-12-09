@@ -80,6 +80,46 @@ bias はノード間で共有する複素数の出力チャネルバイアスで
 重複固有値に対応する基底は一意ではありません。学習済み重みを再利用する際は、
 基底の buffer を含むモデル全体の `state_dict` を保存・復元してください。
 
+## LC ladder データセット
+
+隣接ノード間に直列 L、全ノードから接地へ C、両端から接地へ抵抗を接続します。
+電流源はランダムに選んだ単一ノードへ注入します。`exp(i omega t)` のフェーザ規約で
+`Y = L_path / (i omega L) + i omega C I + G_endpoints` とし、`Y v = J` を解きます。
+接地ノードは特徴量に含めません。
+
+```python
+from spectral_gnn.dataset import LCLadder, LCLadderDataset
+from torch.utils.data import DataLoader
+
+circuit = LCLadder(
+    num_nodes=16, frequency=50_000., inductance=1e-3, capacitance=1e-8,
+    resistance_left=50., resistance_right=50.,
+)
+dataset = LCLadderDataset(
+    circuit, 1000, target="position",  # "current" なら J を返す
+    amplitude=(.5, 1.5), phase=(-3.141592653589793, 3.141592653589793), seed=0,
+)
+v, target = next(iter(DataLoader(dataset, batch_size=32)))
+# v: (32, 16, 1) complex128
+# position: (32,) int64、current: (32, 16, 1) complex128
+```
+
+位置ラベルは 0 始まりです。`dataset.voltages`、`dataset.currents`、`dataset.positions` に
+両方の教師データを保持します。回路値・周波数はデータセット内で固定し、電圧・電流は正規化しません。
+`circuit.graph` は conv 層の基底構築にも使えるパスグラフです。
+
+```powershell
+uv run python -m spectral_gnn.dataset
+# GUI を表示せず画像を保存する場合
+uv run python -m spectral_gnn.dataset --no-show
+```
+
+`if __name__ == "__main__":` から電圧の実部・虚部・振幅と電流分布の例を描き、
+`artifacts/lc_ladder_examples.png` に保存します。
+既定値は N=16、L=1 mH、C=0.01 μF、f=50 kHz（omega=100000 pi rad/s）です。
+未指定の両端抵抗は各 50 Ω、1,000 サンプル、振幅 0.5〜1.5 A、位相 −pi〜pi rad を例として使用します。
+`--help` で変更可能な引数を確認できます。
+
 ## 参考文献
 
 - Bruna, Joan, et al. "Spectral networks and locally connected networks on graphs." (2013). https://arxiv.org/abs/1312.6203
