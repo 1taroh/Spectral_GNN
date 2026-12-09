@@ -1,17 +1,19 @@
+import networkx as nx
 import torch
 from torch import nn
 
-from spectral_gnn import ModTanh, SpectralBasis, SpectralConv
+from spectral_gnn import ComplexTanh, SpectralBasis, SpectralConv
 
 
 def main():
     """Fit complex node signals on a small fixed graph."""
     torch.manual_seed(0)
-    adjacency = torch.tensor([[0., 1., 0.], [1., 0., 2.], [0., 2., 0.]])
-    basis = SpectralBasis(adjacency, "random_walk", dtype=torch.complex128)
+    graph = nx.Graph()
+    graph.add_weighted_edges_from([(0, 1, 1.), (1, 2, 2.)])
+    basis = SpectralBasis(graph, dtype=torch.complex128)
     model = nn.Sequential(
         SpectralConv(2, 8, basis),
-        ModTanh(),
+        ComplexTanh(),
         SpectralConv(8, 1, basis),
     )
     x = torch.randn(3, 2, dtype=torch.complex128)

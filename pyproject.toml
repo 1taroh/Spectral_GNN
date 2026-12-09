@@ -1,9 +1,12 @@
 [project]
 name = "spectral-gnn"
 version = "0.1.0"
-description = "Complex spectral convolution layers for fixed undirected graphs"
+description = "Add your description here"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.14"
 dependencies = [
+    "networkx>=3.7",
+    "numpy==2.5.4",
+    "scipy>=1.18.1",
     "torch>=2.15.0",
 ]

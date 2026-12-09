@@ -11,7 +11,7 @@ class ComplexReLU(nn.Module):
         return torch.complex(torch.relu(z.real), torch.relu(z.imag))
 
 
-class ModTanh(nn.Module):
+class ComplexTanh(nn.Module):
     """tanh(|z|) exp(i arg(z)), with a differentiable extension at zero."""
 
     def forward(self, z: torch.Tensor) -> torch.Tensor:

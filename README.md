@@ -19,14 +19,16 @@ uv run python -m unittest discover -s tests -v
 
 ```python
 import torch
+import networkx as nx
 from torch import nn
-from spectral_gnn import SpectralBasis, SpectralConv, ComplexReLU, ModTanh
+from spectral_gnn import SpectralBasis, SpectralConv, ComplexReLU, ComplexTanh
 
-adjacency = torch.tensor([[0., 1., 0.], [1., 0., 2.], [0., 2., 0.]])
-basis = SpectralBasis(adjacency, kind="random_walk", dtype=torch.complex128)
+graph = nx.Graph()
+graph.add_weighted_edges_from([(0, 1, 1.), (1, 2, 2.)])
+basis = SpectralBasis(graph, dtype=torch.complex128)
 model = nn.Sequential(
     SpectralConv(2, 8, basis),
-    ModTanh(),  # または ComplexReLU()
+    ComplexTanh(),  # または ComplexReLU()
     SpectralConv(8, 1, basis, bias=False),
 )
 x = torch.randn(3, 2, dtype=torch.complex128)
@@ -53,11 +55,13 @@ bias はノード間で共有する複素数の出力チャネルバイアスで
 | --- | --- |
 | `combinatorial` | `D - A` |
 | `symmetric_normalized`（既定） | `I - D⁻¹/² A D⁻¹/²` |
-| `random_walk` | `I - D⁻¹ A` |
 
-隣接行列は有限・実数・非負・対称である必要があります。
+グラフは `nx.Graph` で指定し、辺の `weight` 属性を使います（省略時は 1）。重みは有限・実数・非負とします。
+`graph_laplacian` は NetworkX の関数で計算し、密な CPU Tensor を返します。固有分解の dtype は `SpectralBasis` で指定します。
+連結性は `nx.is_connected` で確認し、非連結グラフはエラーにします。
+特徴量の行順序は `basis.nodes` に合わせます。グラフ変更後は基底を再構築してください。
 自己ループは許容し、次数に含めます。自己ループの自動追加はしません。
-孤立ノードのラプラシアンの行・列は、どの種類でもゼロとします。
+単一ノードのみのグラフは連結とし、そのラプラシアンはゼロとします。
 
 | 指定 dtype | 基底・重み・出力 dtype |
 | --- | --- |
@@ -69,7 +73,7 @@ bias はノード間で共有する複素数の出力チャネルバイアスで
 活性化は以下の独立したモジュールとして提供します。
 
 - `ComplexReLU`: 実部と虚部に個別に ReLU を適用。実数入力では通常の ReLU。
-- `ModTanh`: `tanh(|z|) exp(i arg(z))`。ゼロ近傍は級数を使い、ゼロでの出力は 0、微分は恒等写像とします。
+- `ComplexTanh`: `tanh(|z|) exp(i arg(z))`。ゼロ近傍は級数を使い、ゼロでの出力は 0、微分は恒等写像とします。
 
 密行列の固有分解と逆行列の計算には O(N³)、基底保存には O(N²) が必要です。
 重みは周波数ごとに独立であり、初版は小規模な固定グラフを対象とします。
