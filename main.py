@@ -63,7 +63,7 @@ def main():
     parser.add_argument("--lr", type=float, default=.01)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--frequency", type=float, default=50_000.)
-    parser.add_argument("--snr-db", type=float, default=20., help="voltage observation SNR in dB")
+    parser.add_argument("--snr-db", type=float, default=10., help="voltage observation SNR in dB")
     parser.add_argument("--output", type=Path, default=Path("artifacts/source_location"))
 
     args = parser.parse_args()
