@@ -13,7 +13,21 @@ uv run main.py
 uv run python -m unittest discover -s tests -v
 ```
 
-`main.py` は小さなグラフ上の複素信号を学習する例です。
+`main.py` は LC ladder の電圧分布から単一電流源の位置を学習する例です。
+
+```powershell
+uv run main.py --epochs 150 --num-samples 4000 --batch-size 128
+```
+
+既定の回路は N=16、L=1 mH、C=0.01 μF、f=50 kHz、両端抵抗各 50 Ω です。
+サンプルを学習 70%、検証 15%、テスト 15% に分割します。
+各サンプルの電圧をノード全体の RMS で正規化し、2 層の `SpectralConv` の間に
+`ComplexTanh` を適用します。出力の絶対値二乗を各ノードの実数 logits として、
+交差エントロピーで学習します。モデルの重み・演算は complex64、データ生成は complex128 です。
+検証損失が最小のモデルでテストし、`artifacts/source_location/model.pt` と
+`metrics.json`（学習履歴とテスト成績）を保存します。
+チェックポイントには基底・回路値・分割インデックスを含みます。
+同じ固定回路のノイズなしデータでの評価であり、別の回路やノイズに対する評価は含みません。
 
 ## 使用例
 
