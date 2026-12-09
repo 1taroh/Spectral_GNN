@@ -17,13 +17,13 @@ from spectral_gnn.dataset import LCLadder, LCLadderDataset
 
 class NormalizeVoltage(nn.Module):
     def forward(self, voltage):
-        scale = voltage.abs().square().mean(dim=(-2, -1), keepdim=True).sqrt()
+        scale = voltage.abs().square().mean(dim=-1, keepdim=True).sqrt()
         return voltage / scale.clamp_min(torch.finfo(voltage.real.dtype).eps)
 
 
 class PositionLogits(nn.Module):
     def forward(self, features):
-        return features.abs().square().squeeze(-1)
+        return features.abs().square()
 
 
 def build_model(circuit):

@@ -48,7 +48,7 @@ class LCLadder:
 class LCLadderDataset(Dataset):
     """Pairs (v, source position) or (v, J) on one fixed circuit/frequency.
 
-    Voltages and currents have shape (samples, nodes, 1), in volts and amps.
+    Voltages and currents have shape (samples, nodes), in volts and amps.
     Position labels are zero-based int64 scalars. Phasors use exp(i omega t).
     Every sample has one nonzero current injection, directed into the node.
     snr_db controls additive circular complex Gaussian voltage noise; None
@@ -81,16 +81,16 @@ class LCLadderDataset(Dataset):
         currents = torch.zeros(num_samples, circuit.num_nodes, dtype=dtype)
         currents[torch.arange(num_samples), self.positions] = torch.polar(magnitude, angle)
         # Solve all right-hand sides together; Y is fixed throughout the dataset.
-        self.clean_voltages = torch.linalg.solve(self.admittance, currents.T).T.unsqueeze(-1).contiguous()
+        self.clean_voltages = torch.linalg.solve(self.admittance, currents.T).T.contiguous()
         self.voltages = self.clean_voltages
         if snr_db is not None:
             # E[|noise|^2] = sample mean(|v|^2) / 10^(SNR/10).
             # Complex randn has independent real/imag parts with variance 1/2.
-            signal_power = self.clean_voltages.abs().square().mean(dim=(-2, -1), keepdim=True)
+            signal_power = self.clean_voltages.abs().square().mean(dim=-1, keepdim=True)
             noise_rms = (signal_power * 10 ** (-snr_db / 10)).sqrt()
             noise = torch.randn(self.clean_voltages.shape, dtype=dtype, generator=generator)
             self.voltages = self.clean_voltages + noise_rms * noise
-        self.currents = currents.unsqueeze(-1)
+        self.currents = currents
 
     def __len__(self) -> int:
         return len(self.positions)
@@ -108,8 +108,8 @@ def plot_examples(dataset: LCLadderDataset, count: int = 3):
     fig, axes = plt.subplots(2, count, figsize=(5 * count, 6), squeeze=False)
     nodes = range(dataset.circuit.num_nodes)
     for index in range(count):
-        v = dataset.voltages[index, :, 0].numpy()
-        j = dataset.currents[index, :, 0].numpy()
+        v = dataset.voltages[index].numpy()
+        j = dataset.currents[index].numpy()
         position = dataset.positions[index].item()
         axes[0, index].plot(nodes, v.real, ".-", label="Re(v)")
         axes[0, index].plot(nodes, v.imag, ".-", label="Im(v)")
@@ -145,7 +145,7 @@ if __name__ == "__main__":
     parser.add_argument("--phase", type=float, nargs=2, default=(-math.pi, math.pi), metavar=("MIN", "MAX"), help="radians")
     parser.add_argument("--target", choices=("position", "current"), default="position")
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--snr-db", type=float, default=10., help="voltage observation SNR in dB")
+    parser.add_argument("--snr-db", type=float, default=15., help="voltage observation SNR in dB")
     parser.add_argument("--output", type=Path, default=Path("artifacts/lc_ladder_examples.png"))
     parser.add_argument("--no-show", action="store_true")
     args = parser.parse_args()

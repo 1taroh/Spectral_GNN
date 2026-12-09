@@ -48,14 +48,14 @@ class SpectralBasis(nn.Module):
         return self.vectors.shape[0]
 
     def transform(self, x: torch.Tensor) -> torch.Tensor:
-        return self.inverse @ x.to(device=self.vectors.device, dtype=self.vectors.dtype)
+        return x.to(device=self.vectors.device, dtype=self.vectors.dtype) @ self.inverse.T
 
     def reconstruct(self, x: torch.Tensor) -> torch.Tensor:
-        return self.vectors @ x.to(device=self.vectors.device, dtype=self.vectors.dtype)
+        return x.to(device=self.vectors.device, dtype=self.vectors.dtype) @ self.vectors.T
 
 
 class SpectralConv(nn.Module):
-    """One complex weight per mode on (..., nodes, 1) tensors.
+    """One complex weight per mode on (..., nodes) tensors.
 
     Bias is a node-shared scalar in the vertex domain.
     Activation is supplied separately by the caller.
@@ -65,8 +65,8 @@ class SpectralConv(nn.Module):
         super().__init__()
         self.basis = basis
         factory = {"dtype": basis.vectors.dtype, "device": basis.vectors.device}
-        self.weight = nn.Parameter(torch.empty(basis.num_nodes, 1, **factory))
-        self.bias = nn.Parameter(torch.zeros(1, **factory)) if bias else None
+        self.weight = nn.Parameter(torch.empty(basis.num_nodes, **factory))
+        self.bias = nn.Parameter(torch.zeros((), **factory)) if bias else None
         self.reset_parameters()
 
     def reset_parameters(self) -> None:
@@ -77,8 +77,8 @@ class SpectralConv(nn.Module):
                 self.bias.zero_()
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        if x.ndim < 2 or x.shape[-2:] != (self.basis.num_nodes, 1):
-            raise ValueError(f"expected (..., {self.basis.num_nodes}, 1) input")
+        if x.ndim < 1 or x.shape[-1] != self.basis.num_nodes:
+            raise ValueError(f"expected (..., {self.basis.num_nodes}) input")
         spectrum = self.basis.transform(x)
         output = self.basis.reconstruct(spectrum * self.weight)
         return output if self.bias is None else output + self.bias
