@@ -56,13 +56,14 @@ def run_epoch(model, loader, optimizer=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--epochs", type=int, default=10)
+    parser.add_argument("--epochs", type=int, default=30)
     parser.add_argument("--num-samples", type=int, default=4000)
     parser.add_argument("--batch-size", type=int, default=128)
     parser.add_argument("--hidden-channels", type=int, default=16)
     parser.add_argument("--lr", type=float, default=.01)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--frequency", type=float, default=50_000.)
+    parser.add_argument("--snr-db", type=float, default=20., help="voltage observation SNR in dB")
     parser.add_argument("--output", type=Path, default=Path("artifacts/source_location"))
 
     args = parser.parse_args()
@@ -74,7 +75,7 @@ def main():
     circuit = LCLadder(16, args.frequency, 1e-3, 1e-8, 50., 50.)
     dataset = LCLadderDataset(circuit, args.num_samples, target="position",
                               amplitude=(.5, 1.5), phase=(-math.pi, math.pi),
-                              seed=args.seed, dtype=torch.complex128)
+                              seed=args.seed, dtype=torch.complex128, snr_db=args.snr_db)
     train_size, val_size = int(.7 * len(dataset)), int(.15 * len(dataset))
     train, val, test = random_split(
         dataset, [train_size, val_size, len(dataset) - train_size - val_size],
@@ -88,7 +89,7 @@ def main():
     optimizer = torch.optim.Adam(model.parameters(), lr=args.lr)
     best_loss, best_epoch, best_state = float("inf"), 0, None
     history = []
-    print(f"f={circuit.frequency:g} Hz, nodes={circuit.num_nodes}, "
+    print(f"f={circuit.frequency:g} Hz, nodes={circuit.num_nodes}, SNR={args.snr_db:g} dB, "
           f"train/val/test={len(train)}/{len(val)}/{len(test)}")
 
     for epoch in range(1, args.epochs + 1):
@@ -98,7 +99,7 @@ def main():
         if validation["loss"] < best_loss:
             best_loss, best_epoch = validation["loss"], epoch
             best_state = deepcopy(model.state_dict())
-        if epoch == 1 or epoch % 1 == 0 or epoch == args.epochs:
+        if epoch == 1 or epoch % 2 == 0 or epoch == args.epochs:
             print(f"epoch={epoch:3d} train_loss={training['loss']:.4f} "
                   f"train_acc={training['accuracy']:.2%} "
                   f"val_loss={validation['loss']:.4f} val_acc={validation['accuracy']:.2%}")
@@ -109,11 +110,11 @@ def main():
     print(f"best_epoch={best_epoch}, test_loss={result['loss']:.4f}, test_accuracy={result['accuracy']:.2%}")
     args.output.mkdir(parents=True, exist_ok=True)
     torch.save({"model": model.state_dict(), "circuit": asdict(circuit),
-                "hidden_channels": args.hidden_channels, "seed": args.seed,
+                "hidden_channels": args.hidden_channels, "seed": args.seed, "snr_db": args.snr_db,
                 "train_indices": train.indices, "validation_indices": val.indices,
                 "test_indices": test.indices}, args.output / "model.pt")
     (args.output / "metrics.json").write_text(
-        json.dumps({"best_epoch": best_epoch, "test": result, "history": history}, indent=2),
+        json.dumps({"snr_db": args.snr_db, "best_epoch": best_epoch, "test": result, "history": history}, indent=2),
         encoding="utf-8",
     )
 

@@ -33,6 +33,20 @@ class DatasetTests(unittest.TestCase):
         torch.testing.assert_close(currents[0][1], currents.currents[0])
         self.assertEqual(positions[0][1].dtype, torch.int64)
 
+    def test_noise(self):
+        for dtype in (torch.complex64, torch.complex128):
+            clean = LCLadderDataset(self.circuit, 10000, seed=7, dtype=dtype)
+            noisy = LCLadderDataset(self.circuit, 10000, seed=7, dtype=dtype, snr_db=20.)
+            repeated = LCLadderDataset(self.circuit, 10000, seed=7, dtype=dtype, snr_db=20.)
+            torch.testing.assert_close(noisy.voltages, repeated.voltages)
+            torch.testing.assert_close(noisy.clean_voltages, clean.voltages)
+            torch.testing.assert_close(noisy.currents, clean.currents)
+            torch.testing.assert_close(noisy.positions, clean.positions)
+            torch.testing.assert_close(noisy.admittance @ noisy.clean_voltages, noisy.currents)
+            noise = noisy.voltages - noisy.clean_voltages
+            ratio = noise.abs().square().mean() / noisy.clean_voltages.abs().square().mean()
+            self.assertAlmostEqual(ratio.item(), .01, delta=.0003)
+
 
 if __name__ == "__main__":
     unittest.main()

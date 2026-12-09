@@ -16,7 +16,7 @@ uv run python -m unittest discover -s tests -v
 `main.py` は LC ladder の電圧分布から単一電流源の位置を学習する例です。
 
 ```powershell
-uv run main.py --epochs 150 --num-samples 4000 --batch-size 128
+uv run main.py --epochs 150 --num-samples 4000 --batch-size 128 --snr-db 20
 ```
 
 既定の回路は N=16、L=1 mH、C=0.01 μF、f=50 kHz、両端抵抗各 50 Ω です。
@@ -27,7 +27,9 @@ uv run main.py --epochs 150 --num-samples 4000 --batch-size 128
 検証損失が最小のモデルでテストし、`artifacts/source_location/model.pt` と
 `metrics.json`（学習履歴とテスト成績）を保存します。
 チェックポイントには基底・回路値・分割インデックスを含みます。
-同じ固定回路のノイズなしデータでの評価であり、別の回路やノイズに対する評価は含みません。
+観測電圧には既定で SNR 20 dB の複素ガウスノイズを加えます。
+`--snr-db 10` のように小さくするとノイズが強くなります。
+同じ固定回路・同じ SNR での評価であり、別の回路条件に対する評価は含みません。
 
 ## 使用例
 
@@ -112,6 +114,7 @@ circuit = LCLadder(
 dataset = LCLadderDataset(
     circuit, 1000, target="position",  # "current" なら J を返す
     amplitude=(.5, 1.5), phase=(-3.141592653589793, 3.141592653589793), seed=0,
+    snr_db=20.,
 )
 v, target = next(iter(DataLoader(dataset, batch_size=32)))
 # v: (32, 16, 1) complex128
@@ -120,12 +123,18 @@ v, target = next(iter(DataLoader(dataset, batch_size=32)))
 
 位置ラベルは 0 始まりです。`dataset.voltages`、`dataset.currents`、`dataset.positions` に
 両方の教師データを保持します。回路値・周波数はデータセット内で固定し、電圧・電流は正規化しません。
+`clean_voltages` は `Y v = J` を満たす理想電圧、`voltages` はノイズ付き観測電圧です。
+各サンプルのノード平均信号電力を P とし、実部・虚部が独立なゼロ平均ガウスノイズを
+各ノードに加えます。期待ノイズ電力は `P / 10**(snr_db / 10)` です。
+有限サンプルで実現される SNR は指定値の周囲で変動します。教師の位置・電流は変更しません。
+ノイズは生成時に seed で固定され、epoch ごとには再生成しません。
+`LCLadderDataset` で `snr_db=None`（既定）を指定すればノイズなしになります。
 `circuit.graph` は conv 層の基底構築にも使えるパスグラフです。
 
 ```powershell
 uv run python -m spectral_gnn.dataset
 # GUI を表示せず画像を保存する場合
-uv run python -m spectral_gnn.dataset --no-show
+uv run python -m spectral_gnn.dataset --no-show --snr-db 20
 ```
 
 `if __name__ == "__main__":` から電圧の実部・虚部・振幅と電流分布の例を描き、

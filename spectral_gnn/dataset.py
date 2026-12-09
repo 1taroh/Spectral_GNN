@@ -51,12 +51,14 @@ class LCLadderDataset(Dataset):
     Voltages and currents have shape (samples, nodes, 1), in volts and amps.
     Position labels are zero-based int64 scalars. Phasors use exp(i omega t).
     Every sample has one nonzero current injection, directed into the node.
+    snr_db controls additive circular complex Gaussian voltage noise; None
+    disables noise. clean_voltages always retains the ideal solution Yv=J.
     """
 
     def __init__(self, circuit: LCLadder, num_samples: int, *,
                  target: str = "position", amplitude: tuple[float, float] = (1., 1.),
                  phase: tuple[float, float] = (0., 0.), seed: int = 0,
-                 dtype: torch.dtype = torch.complex128):
+                 dtype: torch.dtype = torch.complex128, snr_db: float | None = None):
         if target not in ("position", "current"):
             raise ValueError("target must be 'position' or 'current'")
         if num_samples <= 0:
@@ -65,8 +67,11 @@ class LCLadderDataset(Dataset):
             raise ValueError("amplitude must be a finite positive (min, max) pair")
         if phase[0] > phase[1] or not all(map(math.isfinite, phase)):
             raise ValueError("phase must be a finite (min, max) pair in radians")
+        if snr_db is not None and not math.isfinite(snr_db):
+            raise ValueError("snr_db must be finite or None (no noise)")
         self.circuit = circuit
         self.target = target
+        self.snr_db = snr_db
         self.admittance = circuit.admittance(dtype)
         generator = torch.Generator().manual_seed(seed)
         real_dtype = self.admittance.real.dtype
@@ -76,7 +81,15 @@ class LCLadderDataset(Dataset):
         currents = torch.zeros(num_samples, circuit.num_nodes, dtype=dtype)
         currents[torch.arange(num_samples), self.positions] = torch.polar(magnitude, angle)
         # Solve all right-hand sides together; Y is fixed throughout the dataset.
-        self.voltages = torch.linalg.solve(self.admittance, currents.T).T.unsqueeze(-1).contiguous()
+        self.clean_voltages = torch.linalg.solve(self.admittance, currents.T).T.unsqueeze(-1).contiguous()
+        self.voltages = self.clean_voltages
+        if snr_db is not None:
+            # E[|noise|^2] = sample mean(|v|^2) / 10^(SNR/10).
+            # Complex randn has independent real/imag parts with variance 1/2.
+            signal_power = self.clean_voltages.abs().square().mean(dim=(-2, -1), keepdim=True)
+            noise_rms = (signal_power * 10 ** (-snr_db / 10)).sqrt()
+            noise = torch.randn(self.clean_voltages.shape, dtype=dtype, generator=generator)
+            self.voltages = self.clean_voltages + noise_rms * noise
         self.currents = currents.unsqueeze(-1)
 
     def __len__(self) -> int:
@@ -109,7 +122,8 @@ def plot_examples(dataset: LCLadderDataset, count: int = 3):
         for ax in axes[:, index]:
             ax.legend()
             ax.grid(alpha=0.3)
-    fig.suptitle(f"LC ladder, f = {dataset.circuit.frequency:g} Hz")
+    noise_label = "no noise" if dataset.snr_db is None else f"SNR = {dataset.snr_db:g} dB"
+    fig.suptitle(f"LC ladder, f = {dataset.circuit.frequency:g} Hz, {noise_label}")
     fig.tight_layout()
     return fig
 
@@ -131,13 +145,15 @@ if __name__ == "__main__":
     parser.add_argument("--phase", type=float, nargs=2, default=(-math.pi, math.pi), metavar=("MIN", "MAX"), help="radians")
     parser.add_argument("--target", choices=("position", "current"), default="position")
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--snr-db", type=float, default=10., help="voltage observation SNR in dB")
     parser.add_argument("--output", type=Path, default=Path("artifacts/lc_ladder_examples.png"))
     parser.add_argument("--no-show", action="store_true")
     args = parser.parse_args()
     circuit = LCLadder(args.num_nodes, args.frequency, args.inductance, args.capacitance,
                        args.resistance_left, args.resistance_right)
     dataset = LCLadderDataset(circuit, args.num_samples, target=args.target,
-                              amplitude=tuple(args.amplitude), phase=tuple(args.phase), seed=args.seed)
+                              amplitude=tuple(args.amplitude), phase=tuple(args.phase), seed=args.seed,
+                              snr_db=args.snr_db)
     figure = plot_examples(dataset)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(args.output, dpi=150)
