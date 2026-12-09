@@ -30,13 +30,13 @@ class SpectralTests(unittest.TestCase):
             for kind in ("combinatorial", "symmetric_normalized"):
                 with self.subTest(dtype=dtype, kind=kind):
                     basis = SpectralBasis(self.graph, kind, dtype=dtype)
-                    x = torch.randn(2, 4, 3, dtype=basis.vectors.dtype)
+                    x = torch.randn(2, 4, 1, dtype=basis.vectors.dtype)
                     torch.testing.assert_close(basis.reconstruct(basis.transform(x)), x)
                     lap = graph_laplacian(self.graph, kind).to(basis.vectors.dtype)
                     torch.testing.assert_close(lap @ basis.vectors, basis.vectors * basis.eigenvalues, atol=2e-6, rtol=2e-5)
-                    conv = SpectralConv(3, 3, basis, bias=False)
+                    conv = SpectralConv(basis, bias=False)
                     with torch.no_grad():
-                        conv.weight.copy_(torch.eye(3, dtype=x.dtype).expand(4, -1, -1))
+                        conv.weight.fill_(1)
                     torch.testing.assert_close(conv(x), x)
 
     def test_activations(self):
@@ -58,9 +58,9 @@ class SpectralTests(unittest.TestCase):
     def test_gradient_and_training(self):
         torch.manual_seed(5)
         basis = SpectralBasis(self.graph, dtype=torch.complex128)
-        model = torch.nn.Sequential(SpectralConv(2, 5, basis), ComplexTanh(), SpectralConv(5, 2, basis))
+        model = torch.nn.Sequential(SpectralConv(basis), ComplexTanh(), SpectralConv(basis))
         self.assertIs(model[0].basis, model[2].basis)
-        x = torch.randn(4, 2, dtype=torch.complex128, requires_grad=True)
+        x = torch.randn(4, 1, dtype=torch.complex128, requires_grad=True)
         target = torch.randn_like(x)
         optimizer = torch.optim.Adam(model.parameters(), lr=0.03)
         initial = (model(x) - target).abs().square().mean().item()

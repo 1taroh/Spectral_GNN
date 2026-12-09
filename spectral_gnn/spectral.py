@@ -55,24 +55,18 @@ class SpectralBasis(nn.Module):
 
 
 class SpectralConv(nn.Module):
-    """Per-mode channel mixing on (..., nodes, in_channels) tensors.
+    """One complex weight per mode on (..., nodes, 1) tensors.
 
-    Each mode has a complex (in_channels, out_channels) weight matrix.
-    Output is complex. Bias is a node-shared bias in the vertex domain.
+    Bias is a node-shared scalar in the vertex domain.
     Activation is supplied separately by the caller.
     """
 
-    def __init__(self, in_channels: int, out_channels: int, basis: SpectralBasis,
-                 *, bias: bool = True):
+    def __init__(self, basis: SpectralBasis, *, bias: bool = True):
         super().__init__()
-        if in_channels <= 0 or out_channels <= 0:
-            raise ValueError("channel counts must be positive")
-        self.in_channels = in_channels
-        self.out_channels = out_channels
         self.basis = basis
         factory = {"dtype": basis.vectors.dtype, "device": basis.vectors.device}
-        self.weight = nn.Parameter(torch.empty(basis.num_nodes, in_channels, out_channels, **factory))
-        self.bias = nn.Parameter(torch.zeros(out_channels, **factory)) if bias else None
+        self.weight = nn.Parameter(torch.empty(basis.num_nodes, 1, **factory))
+        self.bias = nn.Parameter(torch.zeros(1, **factory)) if bias else None
         self.reset_parameters()
 
     def reset_parameters(self) -> None:
@@ -83,8 +77,8 @@ class SpectralConv(nn.Module):
                 self.bias.zero_()
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        if x.ndim < 2 or x.shape[-2:] != (self.basis.num_nodes, self.in_channels):
-            raise ValueError(f"expected (..., {self.basis.num_nodes}, {self.in_channels}) input")
+        if x.ndim < 2 or x.shape[-2:] != (self.basis.num_nodes, 1):
+            raise ValueError(f"expected (..., {self.basis.num_nodes}, 1) input")
         spectrum = self.basis.transform(x)
-        output = self.basis.reconstruct(torch.einsum("...ni,nio->...no", spectrum, self.weight))
+        output = self.basis.reconstruct(spectrum * self.weight)
         return output if self.bias is None else output + self.bias
