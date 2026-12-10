@@ -5,6 +5,11 @@
 現在の学習例は、ノイズ付きの LC ladder 電圧分布から単一電流源の位置を推定します。
 
 ## 環境と実行
+### オンライン
+
+[google colab](https://colab.research.google.com/drive/126N9d2vZeCD-yEbxzM6hQG4Vd4FQLDqh?usp=sharing)
+
+### ローカル
 
 uv と Python 3.14 以上を使用します。依存関係は `pyproject.toml`、固定された解決結果は `uv.lock` に記録しています。
 
